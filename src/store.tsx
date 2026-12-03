@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { db } from './db'
 import { buildPracticeItems, type PracticeImportSummary } from './importPractice'
 import type { Mistake, Rating, Word } from './types'
+import { READING_VOCAB_KEY, READING_VOCAB_VERSION, readingVocabMissing } from './readingVocab'
 import { review } from './srs'
 import { seedMistakes, seedWords } from './seed'
 
@@ -43,6 +44,31 @@ const byNewest = <T extends { createdAt: number }>(a: T, b: T) => b.createdAt - 
 
 /** Module-level so StrictMode's double effect run can't seed twice. */
 let initialLoad: Promise<[Mistake[], Word[]]> | null = null
+function readReadingVocabVersion(): string | null {
+  try {
+    return localStorage.getItem(READING_VOCAB_KEY)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Insert baked reading-vocab entries that are not already stored.
+ * Only the words store is written. Mistakes, practice sets, and existing
+ * word progress (including edits) are not replaced.
+ */
+async function ensureReadingVocab(ws: Word[]): Promise<Word[]> {
+  const missing = readingVocabMissing(ws, readReadingVocabVersion())
+  if (missing === null) return ws
+  if (missing.length) await db.putMany('words', missing)
+  try {
+    localStorage.setItem(READING_VOCAB_KEY, READING_VOCAB_VERSION)
+  } catch {
+    /* private mode: the next load will no-op once the ids are present */
+  }
+  return missing.length ? [...ws, ...missing] : ws
+}
+
 function loadAll() {
   initialLoad ??= (async () => {
     let [ms, ws] = await Promise.all([db.getAll<Mistake>('mistakes'), db.getAll<Word>('words')])
@@ -51,6 +77,7 @@ function loadAll() {
       ws = seedWords()
       await Promise.all([db.putMany('mistakes', ms), db.putMany('words', ws)])
     }
+    ws = await ensureReadingVocab(ws)
     localStorage.setItem(SEEDED_KEY, '1')
     return [ms.map((m) => ({ ...m, figures: m.figures ?? [] })), ws]
   })()

@@ -134,6 +134,11 @@ label select {
   padding: 5px 10px;
   font-size: 13px;
 }
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+  text-align: center;
+}
 .btn.tiny {
   padding: 2px 8px;
   font-size: 12px;
@@ -1482,6 +1487,24 @@ label select {
   font-size: 13px;
   color: var(--muted);
 }
+h2.section-label {
+  font-size: 16px;
+  color: #3a4255;
+}
+.set-words {
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.word-row.nested {
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+.word-row.nested:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
 
 /* ---------- flashcards ---------- */
 .flashcard {
@@ -1500,10 +1523,15 @@ label select {
   box-shadow: 0 6px 24px rgba(30, 40, 80, 0.06);
   user-select: none;
 }
+.fc-set {
+  font-size: 13px;
+  color: var(--muted);
+}
 .fc-word {
   font-family: var(--serif);
   font-size: 40px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .fc-prompt {
   font-size: 26px;

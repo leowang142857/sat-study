@@ -9,7 +9,7 @@ import { PracticePage } from './pages/PracticePage'
 import { VocabPage } from './pages/VocabPage'
 import { FlashcardsPage } from './pages/FlashcardsPage'
 import { StatsPage } from './pages/StatsPage'
-import { isDue } from './srs'
+import { PREFS_EVENT, readNewPerDay, reviewQueue } from './readingVocab'
 
 const PAGE_IDS = ['mistakes', 'sets', 'practice', 'vocab', 'cards', 'stats'] as const
 type PageId = (typeof PAGE_IDS)[number]
@@ -24,6 +24,7 @@ function Shell() {
   const { t } = useI18n()
   const [page, setPage] = useState<PageId>(readHash)
   const [inExam, setInExam] = useState(false)
+  const [newPerDay, setNewPerDay] = useState(readNewPerDay)
   const fileRef = useRef<HTMLInputElement>(null)
   const setImport = usePracticeImport((r) => {
     location.hash = 'sets'
@@ -36,7 +37,17 @@ function Shell() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  const dueCount = words.filter((w) => isDue(w.srs)).length
+  useEffect(() => {
+    const sync = () => setNewPerDay(readNewPerDay())
+    window.addEventListener(PREFS_EVENT, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(PREFS_EVENT, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+
+  const dueCount = reviewQueue(words, newPerDay).length
   const labels: Record<PageId, string> = {
     mistakes: t.nav.mistakes,
     sets: t.nav.sets,

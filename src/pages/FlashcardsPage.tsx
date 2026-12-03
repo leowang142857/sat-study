@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Rating, Word } from '../types'
-import { isDue, previewInterval } from '../srs'
+import { previewInterval } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
 import type { SrsState } from '../types'
+import { groupVocabSets, readCardSet, readNewPerDay, reviewQueue, wordsForSet, writeCardSet, writeNewPerDay } from '../readingVocab'
 import { useStore } from '../store'
 
-const NEW_PER_DAY_KEY = 'sat-study:new-per-day'
 const RATING_KEYS: { r: Rating; key: string }[] = [
   { r: 'again', key: '1' },
   { r: 'hard', key: '2' },
@@ -19,25 +19,36 @@ type Mode = 'en-zh' | 'zh-en'
 export function FlashcardsPage() {
   const { words, rateWord } = useStore()
   const { t } = useI18n()
-  const [newPerDay, setNewPerDay] = useState(() => Number(localStorage.getItem(NEW_PER_DAY_KEY)) || 20)
+  const sets = useMemo(() => groupVocabSets(words), [words])
+  const [newPerDay, setNewPerDay] = useState(readNewPerDay)
+  const [setCode, setSetCode] = useState(readCardSet)
   const [mode, setMode] = useState<Mode>('en-zh')
   const [cram, setCram] = useState(false)
   const [flipped, setFlipped] = useState(false)
   const [done, setDone] = useState(0)
   const [cramQueue, setCramQueue] = useState<string[]>([])
 
+  const active = setCode !== 'all' && sets.some((set) => set.code === setCode) ? setCode : 'all'
+  const activeSet = sets.find((set) => set.code === active)
+  const pool = useMemo(() => wordsForSet(words, active), [words, active])
+
   const queue = useMemo(() => {
     if (cram) return cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w)
-    const reviews = words.filter((w) => w.srs.reps > 0 && isDue(w.srs)).sort((a, b) => a.srs.due - b.srs.due)
-    const fresh = words
-      .filter((w) => w.srs.reps === 0 && isDue(w.srs))
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .slice(0, Math.max(0, newPerDay))
-    return [...reviews, ...fresh]
-  }, [words, newPerDay, cram, cramQueue])
+    return reviewQueue(pool, newPerDay)
+  }, [words, pool, newPerDay, cram, cramQueue])
 
   const card = queue[0]
+  const freshInPool = pool.filter((w) => w.srs.reps === 0).length
   const ratingLabel: Record<Rating, string> = { again: t.cards.again, hard: t.cards.hard, good: t.cards.good, easy: t.cards.easy }
+
+  function selectSet(code: string) {
+    writeCardSet(code)
+    setSetCode(code)
+    setCram(false)
+    setCramQueue([])
+    setFlipped(false)
+    setDone(0)
+  }
 
   async function rate(r: Rating) {
     if (!card) return
@@ -65,12 +76,14 @@ export function FlashcardsPage() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const subtitle = cram ? t.cards.cramLeft(queue.length) : activeSet ? t.cards.todaySet(activeSet.name, queue.length, done) : t.cards.today(queue.length, done)
+
   return (
     <div className="page narrow">
       <div className="page-head">
         <div>
           <h1>{t.cards.title}</h1>
-          <p className="sub">{cram ? t.cards.cramLeft(queue.length) : t.cards.today(queue.length, done)}</p>
+          <p className="sub">{subtitle}</p>
         </div>
         <div className="row-gap">
           <div className="seg">
@@ -91,16 +104,39 @@ export function FlashcardsPage() {
               onChange={(e) => {
                 const v = Math.max(0, +e.target.value || 0)
                 setNewPerDay(v)
-                localStorage.setItem(NEW_PER_DAY_KEY, String(v))
+                writeNewPerDay(v)
               }}
             />
           </label>
         </div>
       </div>
 
+      {sets.length > 0 && (
+        <div className="chips-select" role="group" aria-label={t.cards.setAria}>
+          <button className={`chip-btn ${active === 'all' ? 'on' : ''}`} onClick={() => selectSet('all')}>
+            {t.cards.allSets}
+          </button>
+          {sets.map((set) => (
+            <button key={set.code} className={`chip-btn ${active === set.code ? 'on' : ''}`} title={set.code} onClick={() => selectSet(set.code)}>
+              {set.name}
+              <span className="count">{set.words.length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {freshInPool > newPerDay && !cram && (
+        <p className="hint">{activeSet ? t.cards.moreNew(freshInPool, newPerDay) : t.cards.moreNewAll(freshInPool, newPerDay)}</p>
+      )}
+
       {card ? (
         <>
           <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => setFlipped((f) => !f)}>
+            {(card.setName || card.setCode) && (
+              <div className="fc-set">
+                {card.setName}
+                {card.setCode ? ` · ${card.setCode}` : ''}
+              </div>
+            )}
             {mode === 'en-zh' || flipped ? (
               <div className="fc-word">
                 {card.word} {card.partOfSpeech && <span className="pos">{card.partOfSpeech}</span>}
@@ -134,16 +170,16 @@ export function FlashcardsPage() {
       ) : (
         <div className="card done-card">
           <h2>🎉 {cram ? t.cards.cramDone : t.cards.todayDone}</h2>
-          <p className="sub">{words.length === 0 ? t.cards.empty : t.cards.keepGoing}</p>
-          {words.length > 0 && (
+          <p className="sub">{pool.length === 0 ? t.cards.empty : t.cards.keepGoing}</p>
+          {pool.length > 0 && (
             <button
               className="btn primary"
               onClick={() => {
                 setCram(true)
-                setCramQueue([...words].sort(() => Math.random() - 0.5).map((w) => w.id))
+                setCramQueue([...pool].sort(() => Math.random() - 0.5).map((w) => w.id))
               }}
             >
-              {t.cards.cramAll(words.length)}
+              {activeSet ? t.cards.cramSet(activeSet.name, pool.length) : t.cards.cramAll(pool.length)}
             </button>
           )}
         </div>
