@@ -116,11 +116,17 @@ export function writeCardSet(code: string) {
   window.dispatchEvent(new Event(PREFS_EVENT))
 }
 
-function todayStamp() {
+export function todayStamp() {
   const now = new Date()
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
+}
+
+export function msUntilNextDay(now = Date.now()) {
+  const next = new Date(now)
+  next.setHours(24, 0, 1, 0)
+  return Math.max(1000, next.getTime() - now)
 }
 
 interface IntroducedFile {
@@ -168,8 +174,9 @@ export function wordsForSet(words: Word[], setCode: string): Word[] {
 
 /**
  * Due reviews, then today's new cards.
- * `introducedIds` are the new cards already admitted for this set today. Rating one
- * does not free a slot: the cap is how many new cards are started, not how many are still unseen.
+ * `introducedIds` are the unseen cards already admitted for this set today. Rating one
+ * does not free a slot. A card marked Again (reps back to 0, lapses > 0) stays due on
+ * its 10-minute timer and does not take a new-card slot.
  */
 export function planReviewQueue(words: Word[], newPerDay: number, introducedIds: string[]): { queue: Word[]; introduced: string[] } {
   const cap = Math.max(0, newPerDay)
@@ -178,12 +185,15 @@ export function planReviewQueue(words: Word[], newPerDay: number, introducedIds:
   const introducedSet = new Set(introduced)
   const slots = Math.max(0, cap - introduced.length)
   const extra = words
-    .filter((word) => word.srs.reps === 0 && isDue(word.srs) && !introducedSet.has(word.id))
+    .filter((word) => (word.lapses ?? 0) === 0 && word.srs.reps === 0 && isDue(word.srs) && !introducedSet.has(word.id))
     .sort((a, b) => a.createdAt - b.createdAt)
     .slice(0, slots)
   const nextIntroduced = extra.length ? [...introduced, ...extra.map((word) => word.id)] : introduced
   const admitted = new Set(nextIntroduced)
+  const again = words.filter((word) => (word.lapses ?? 0) > 0 && word.srs.reps === 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
   const reviews = words.filter((word) => word.srs.reps > 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
-  const fresh = words.filter((word) => word.srs.reps === 0 && isDue(word.srs) && admitted.has(word.id)).sort((a, b) => a.createdAt - b.createdAt)
-  return { queue: [...reviews, ...fresh], introduced: nextIntroduced }
+  const fresh = words
+    .filter((word) => (word.lapses ?? 0) === 0 && word.srs.reps === 0 && isDue(word.srs) && admitted.has(word.id))
+    .sort((a, b) => a.createdAt - b.createdAt)
+  return { queue: [...again, ...reviews, ...fresh], introduced: nextIntroduced }
 }

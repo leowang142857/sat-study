@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Rating, Word } from '../types'
-import { previewInterval } from '../srs'
+import { isDue, previewInterval } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
 import type { SrsState } from '../types'
-import { groupVocabSets, planReviewQueue, readCardSet, readIntroduced, readNewPerDay, sameIds, wordsForSet, writeCardSet, writeIntroduced, writeNewPerDay } from '../readingVocab'
+import { groupVocabSets, msUntilNextDay, planReviewQueue, readCardSet, readIntroduced, readNewPerDay, sameIds, todayStamp, wordsForSet, writeCardSet, writeIntroduced, writeNewPerDay } from '../readingVocab'
 import { useStore } from '../store'
 
 const RATING_KEYS: { r: Rating; key: string }[] = [
@@ -32,15 +32,19 @@ export function FlashcardsPage() {
   const activeSet = sets.find((set) => set.code === active)
   const pool = useMemo(() => wordsForSet(words, active), [words, active])
   const [introPool, setIntroPool] = useState(active)
+  const [introDay, setIntroDay] = useState(todayStamp)
   const [introduced, setIntroduced] = useState(() => readIntroduced(active))
+  const [retryTick, setRetryTick] = useState(0)
+  const today = todayStamp()
   let introducedNow = introduced
-  if (introPool !== active) {
+  if (introDay !== today || introPool !== active) {
     introducedNow = readIntroduced(active)
-    setIntroPool(active)
+    if (introDay !== today) setIntroDay(today)
+    if (introPool !== active) setIntroPool(active)
     setIntroduced(introducedNow)
   }
   const plan = planReviewQueue(pool, newPerDay, introducedNow)
-  if (!cram && introPool === active && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
+  if (!cram && introDay === today && introPool === active && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
 
   const queue = cram ? cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w) : plan.queue
 
@@ -49,8 +53,32 @@ export function FlashcardsPage() {
     if (!sameIds(readIntroduced(active), introduced)) writeIntroduced(active, introduced)
   }, [active, introduced, cram])
 
+  useEffect(() => {
+    const refreshDay = () => {
+      const stamp = todayStamp()
+      if (stamp === introDay) return
+      setIntroDay(stamp)
+      setIntroduced(readIntroduced(active))
+    }
+    const timer = window.setTimeout(refreshDay, msUntilNextDay())
+    window.addEventListener('focus', refreshDay)
+    document.addEventListener('visibilitychange', refreshDay)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', refreshDay)
+      document.removeEventListener('visibilitychange', refreshDay)
+    }
+  }, [introDay, active])
+
+  useEffect(() => {
+    const nextDue = pool.reduce((soon, word) => ((word.lapses ?? 0) > 0 && word.srs.reps === 0 && !isDue(word.srs) ? Math.min(soon, word.srs.due) : soon), Number.POSITIVE_INFINITY)
+    if (nextDue === Number.POSITIVE_INFINITY) return
+    const timer = window.setTimeout(() => setRetryTick((n) => n + 1), Math.max(250, nextDue - Date.now() + 30))
+    return () => window.clearTimeout(timer)
+  }, [pool, retryTick])
+
   const card = queue[0]
-  const freshInPool = pool.filter((w) => w.srs.reps === 0).length
+  const freshInPool = pool.filter((w) => w.srs.reps === 0 && (w.lapses ?? 0) === 0).length
   const ratingLabel: Record<Rating, string> = { again: t.cards.again, hard: t.cards.hard, good: t.cards.good, easy: t.cards.easy }
 
   function selectSet(code: string) {
