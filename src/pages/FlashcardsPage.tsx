@@ -47,6 +47,17 @@ export function FlashcardsPage() {
   if (!cram && introDay === today && introPool === active && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
 
   const queue = cram ? cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w) : plan.queue
+  const [shownId, setShownId] = useState<string | null>(null)
+  const [skipId, setSkipId] = useState<string | null>(null)
+  const held = shownId ? queue.find((word) => word.id === shownId) : undefined
+  const card = held && held.id !== skipId ? held : (queue.find((word) => word.id !== skipId) ?? null)
+  if ((card?.id ?? null) !== shownId || (skipId !== null && card?.id !== skipId)) {
+    if (skipId !== null) setSkipId(null)
+    if ((card?.id ?? null) !== shownId) {
+      setShownId(card?.id ?? null)
+      setFlipped(false)
+    }
+  }
 
   useEffect(() => {
     if (cram) return
@@ -77,7 +88,6 @@ export function FlashcardsPage() {
     return () => window.clearTimeout(timer)
   }, [pool, retryTick])
 
-  const card = queue[0]
   const freshInPool = pool.filter((w) => w.srs.reps === 0 && (w.lapses ?? 0) === 0).length
   const ratingLabel: Record<Rating, string> = { again: t.cards.again, hard: t.cards.hard, good: t.cards.good, easy: t.cards.easy }
 
@@ -92,13 +102,15 @@ export function FlashcardsPage() {
 
   async function rate(r: Rating) {
     if (!card) return
+    const id = card.id
+    setSkipId(id)
+    setFlipped(false)
     if (cram) {
       setCramQueue((q) => (r === 'again' ? [...q.slice(1), q[0]] : q.slice(1)))
     } else {
-      await rateWord(card.id, r)
+      await rateWord(id, r)
     }
     setDone((d) => d + 1)
-    setFlipped(false)
   }
 
   useEffect(() => {
