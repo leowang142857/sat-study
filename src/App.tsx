@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { I18nProvider, LanguageToggle, useI18n } from './i18n'
 import { importErrorDetail } from './messages'
 import { StoreProvider, useStore } from './store'
@@ -9,7 +9,7 @@ import { PracticePage } from './pages/PracticePage'
 import { VocabPage } from './pages/VocabPage'
 import { FlashcardsPage } from './pages/FlashcardsPage'
 import { StatsPage } from './pages/StatsPage'
-import { PREFS_EVENT, readNewPerDay, reviewQueue } from './readingVocab'
+import { planReviewQueue, PREFS_EVENT, readCardSet, readIntroduced, readNewPerDay, wordsForSet } from './readingVocab'
 
 const PAGE_IDS = ['mistakes', 'sets', 'practice', 'vocab', 'cards', 'stats'] as const
 type PageId = (typeof PAGE_IDS)[number]
@@ -25,6 +25,7 @@ function Shell() {
   const [page, setPage] = useState<PageId>(readHash)
   const [inExam, setInExam] = useState(false)
   const [newPerDay, setNewPerDay] = useState(readNewPerDay)
+  const [queueRev, setQueueRev] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const setImport = usePracticeImport((r) => {
     location.hash = 'sets'
@@ -38,7 +39,10 @@ function Shell() {
   }, [])
 
   useEffect(() => {
-    const sync = () => setNewPerDay(readNewPerDay())
+    const sync = () => {
+      setNewPerDay(readNewPerDay())
+      setQueueRev((n) => n + 1)
+    }
     window.addEventListener(PREFS_EVENT, sync)
     window.addEventListener('storage', sync)
     return () => {
@@ -47,7 +51,12 @@ function Shell() {
     }
   }, [])
 
-  const dueCount = reviewQueue(words, newPerDay).length
+  const badgePool = readCardSet()
+  const dueCount = useMemo(() => {
+    const poolKey = badgePool !== 'all' && words.some((word) => word.setCode === badgePool) ? badgePool : 'all'
+    const introduced = queueRev >= 0 ? readIntroduced(poolKey) : []
+    return planReviewQueue(wordsForSet(words, poolKey), newPerDay, introduced).queue.length
+  }, [words, newPerDay, badgePool, queueRev])
   const labels: Record<PageId, string> = {
     mistakes: t.nav.mistakes,
     sets: t.nav.sets,

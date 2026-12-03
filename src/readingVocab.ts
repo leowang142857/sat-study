@@ -7,6 +7,8 @@ export const READING_VOCAB_VERSION = '20251203-1260'
 export const READING_VOCAB_KEY = 'sat-study:reading-vocab'
 export const CARD_SET_KEY = 'sat-study:card-set'
 export const NEW_PER_DAY_KEY = 'sat-study:new-per-day'
+/** New-card ids already admitted today, per set. Stops the daily cap from refilling after each rating. */
+export const NEW_INTRODUCED_KEY = 'sat-study:new-introduced'
 export const PREFS_EVENT = 'sat-study-prefs'
 
 export function readingVocabId(setCode: string, word: string): string {
@@ -111,6 +113,52 @@ export function writeCardSet(code: string) {
   } catch {
     /* private mode */
   }
+  window.dispatchEvent(new Event(PREFS_EVENT))
+}
+
+function todayStamp() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+interface IntroducedFile {
+  day: string
+  pools: Record<string, string[]>
+}
+
+function readIntroducedFile(): IntroducedFile {
+  const today = todayStamp()
+  try {
+    const raw = localStorage.getItem(NEW_INTRODUCED_KEY)
+    if (!raw) return { day: today, pools: {} }
+    const parsed = JSON.parse(raw) as Partial<IntroducedFile>
+    if (!parsed || parsed.day !== today || !parsed.pools || typeof parsed.pools !== 'object') return { day: today, pools: {} }
+    return { day: today, pools: parsed.pools }
+  } catch {
+    return { day: today, pools: {} }
+  }
+}
+
+export function readIntroduced(poolKey: string): string[] {
+  const ids = readIntroducedFile().pools[poolKey]
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+}
+
+export function writeIntroduced(poolKey: string, ids: string[]) {
+  try {
+    const file = readIntroducedFile()
+    file.pools[poolKey] = ids
+    localStorage.setItem(NEW_INTRODUCED_KEY, JSON.stringify(file))
+  } catch {
+    /* private mode */
+  }
+  window.dispatchEvent(new Event(PREFS_EVENT))
+}
+
+export function sameIds(a: string[], b: string[]) {
+  return a.length === b.length && a.every((id, index) => id === b[index])
 }
 
 export function wordsForSet(words: Word[], setCode: string): Word[] {
@@ -118,12 +166,24 @@ export function wordsForSet(words: Word[], setCode: string): Word[] {
   return words.filter((word) => word.setCode === setCode)
 }
 
-/** Due reviews, then new cards up to the daily cap, oldest first. */
-export function reviewQueue(words: Word[], newPerDay: number): Word[] {
-  const reviews = words.filter((word) => word.srs.reps > 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
-  const fresh = words
-    .filter((word) => word.srs.reps === 0 && isDue(word.srs))
+/**
+ * Due reviews, then today's new cards.
+ * `introducedIds` are the new cards already admitted for this set today. Rating one
+ * does not free a slot: the cap is how many new cards are started, not how many are still unseen.
+ */
+export function planReviewQueue(words: Word[], newPerDay: number, introducedIds: string[]): { queue: Word[]; introduced: string[] } {
+  const cap = Math.max(0, newPerDay)
+  const known = new Set(words.map((word) => word.id))
+  const introduced = introducedIds.filter((id) => known.has(id))
+  const introducedSet = new Set(introduced)
+  const slots = Math.max(0, cap - introduced.length)
+  const extra = words
+    .filter((word) => word.srs.reps === 0 && isDue(word.srs) && !introducedSet.has(word.id))
     .sort((a, b) => a.createdAt - b.createdAt)
-    .slice(0, Math.max(0, newPerDay))
-  return [...reviews, ...fresh]
+    .slice(0, slots)
+  const nextIntroduced = extra.length ? [...introduced, ...extra.map((word) => word.id)] : introduced
+  const admitted = new Set(nextIntroduced)
+  const reviews = words.filter((word) => word.srs.reps > 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
+  const fresh = words.filter((word) => word.srs.reps === 0 && isDue(word.srs) && admitted.has(word.id)).sort((a, b) => a.createdAt - b.createdAt)
+  return { queue: [...reviews, ...fresh], introduced: nextIntroduced }
 }

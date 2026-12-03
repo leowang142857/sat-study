@@ -4,7 +4,7 @@ import { previewInterval } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
 import type { SrsState } from '../types'
-import { groupVocabSets, readCardSet, readNewPerDay, reviewQueue, wordsForSet, writeCardSet, writeNewPerDay } from '../readingVocab'
+import { groupVocabSets, planReviewQueue, readCardSet, readIntroduced, readNewPerDay, sameIds, wordsForSet, writeCardSet, writeIntroduced, writeNewPerDay } from '../readingVocab'
 import { useStore } from '../store'
 
 const RATING_KEYS: { r: Rating; key: string }[] = [
@@ -31,11 +31,23 @@ export function FlashcardsPage() {
   const active = setCode !== 'all' && sets.some((set) => set.code === setCode) ? setCode : 'all'
   const activeSet = sets.find((set) => set.code === active)
   const pool = useMemo(() => wordsForSet(words, active), [words, active])
+  const [introPool, setIntroPool] = useState(active)
+  const [introduced, setIntroduced] = useState(() => readIntroduced(active))
+  let introducedNow = introduced
+  if (introPool !== active) {
+    introducedNow = readIntroduced(active)
+    setIntroPool(active)
+    setIntroduced(introducedNow)
+  }
+  const plan = planReviewQueue(pool, newPerDay, introducedNow)
+  if (!cram && introPool === active && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
 
-  const queue = useMemo(() => {
-    if (cram) return cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w)
-    return reviewQueue(pool, newPerDay)
-  }, [words, pool, newPerDay, cram, cramQueue])
+  const queue = cram ? cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w) : plan.queue
+
+  useEffect(() => {
+    if (cram) return
+    if (!sameIds(readIntroduced(active), introduced)) writeIntroduced(active, introduced)
+  }, [active, introduced, cram])
 
   const card = queue[0]
   const freshInPool = pool.filter((w) => w.srs.reps === 0).length
