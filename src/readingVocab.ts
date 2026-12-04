@@ -56,9 +56,14 @@ function workbookIndex(): Map<string, number> {
  * `createdAt` is only insert time, so words added by a later list version would otherwise sort last.
  */
 export function readingVocabList(words: Word[]): Word[] {
+  return words.filter((word) => word.setCode).sort(documentOrder)
+}
+
+/** Workbook order first; words not in the workbook (hand-entered, old seed words) follow by insert time. */
+export function documentOrder(a: Word, b: Word): number {
   const order = workbookIndex()
   const rank = (word: Word) => order.get(word.id) ?? Number.POSITIVE_INFINITY
-  return words.filter((word) => word.setCode).sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)
+  return rank(a) - rank(b) || a.createdAt - b.createdAt
 }
 
 /** 1-based position in the baked list. Fixed per word, so it does not shift when words are deleted or filtered. */
@@ -192,7 +197,7 @@ export function sameIds(a: string[], b: string[]) {
 }
 
 /**
- * Due reviews, then today's new cards.
+ * Due reviews, then today's new cards, each in workbook order (#1, #2, …).
  * `introducedIds` are the cards already admitted for this pool today. Rating one does not
  * free a slot, and neither does it leaving the pool (a changed selection, a deleted word):
  * ids outside `words` are kept and still count, so the cap cannot refill the same day.
@@ -206,14 +211,14 @@ export function planReviewQueue(words: Word[], newPerDay: number, introducedIds:
   const slots = Math.max(0, cap - introduced.length)
   const extra = words
     .filter((word) => (word.lapses ?? 0) === 0 && word.srs.reps === 0 && isDue(word.srs) && !introducedSet.has(word.id))
-    .sort((a, b) => a.createdAt - b.createdAt)
+    .sort(documentOrder)
     .slice(0, slots)
   const nextIntroduced = extra.length ? [...introduced, ...extra.map((word) => word.id)] : introduced
   const admitted = new Set(nextIntroduced)
   const again = words.filter((word) => (word.lapses ?? 0) > 0 && word.srs.reps === 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
-  const reviews = words.filter((word) => word.srs.reps > 0 && isDue(word.srs)).sort((a, b) => a.srs.due - b.srs.due)
+  const reviews = words.filter((word) => word.srs.reps > 0 && isDue(word.srs)).sort(documentOrder)
   const fresh = words
     .filter((word) => (word.lapses ?? 0) === 0 && word.srs.reps === 0 && isDue(word.srs) && admitted.has(word.id))
-    .sort((a, b) => a.createdAt - b.createdAt)
+    .sort(documentOrder)
   return { queue: [...again, ...reviews, ...fresh], introduced: nextIntroduced }
 }
