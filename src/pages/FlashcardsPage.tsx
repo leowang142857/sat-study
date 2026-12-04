@@ -4,7 +4,7 @@ import { isDue, previewInterval } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
 import type { SrsState } from '../types'
-import { cardPool, msUntilNextDay, planReviewQueue, readCardScope, readIntroduced, readingVocabNumber, readNewPerDay, readSelectedWords, sameIds, todayStamp, writeCardScope, writeIntroduced, writeNewPerDay } from '../readingVocab'
+import { cardPool, documentOrder, msUntilNextDay, planReviewQueue, readCardScope, readIntroduced, readingVocabNumber, readNewPerDay, readSelectedWords, sameIds, todayStamp, writeCardScope, writeIntroduced, writeNewPerDay } from '../readingVocab'
 import type { CardScope } from '../readingVocab'
 import { useStore } from '../store'
 
@@ -244,7 +244,7 @@ export function FlashcardsPage() {
               className="btn primary"
               onClick={() => {
                 setCram(true)
-                setCramQueue([...pool].sort(() => Math.random() - 0.5).map((w) => w.id))
+                setCramQueue([...pool].sort(documentOrder).map((w) => w.id))
               }}
             >
               {t.cards.cramAll(pool.length)}
