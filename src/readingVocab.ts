@@ -44,9 +44,17 @@ export function readingVocabMissing(existing: { id: string }[], storedVersion: s
   return buildReadingVocabWords().filter((word) => !have.has(word.id))
 }
 
-/** The whole reading list as one list, in workbook order. Hand-entered words (no setCode) are omitted. */
+let workbookOrder: Map<string, number> | null = null
+
+/**
+ * The whole reading list as one list, in workbook order. Hand-entered words (no setCode) are omitted.
+ * `createdAt` is only insert time, so words added by a later list version would otherwise sort last.
+ */
 export function readingVocabList(words: Word[]): Word[] {
-  return words.filter((word) => word.setCode).sort((a, b) => a.createdAt - b.createdAt)
+  workbookOrder ??= new Map(READING_VOCAB_WORDS.map((entry, index) => [readingVocabId(entry.setCode, entry.word), index]))
+  const order = workbookOrder
+  const rank = (word: Word) => order.get(word.id) ?? Number.POSITIVE_INFINITY
+  return words.filter((word) => word.setCode).sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)
 }
 
 export function readNewPerDay(): number {
