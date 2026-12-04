@@ -1,11 +1,10 @@
-import { READING_VOCAB_SETS, READING_VOCAB_WORDS } from './data/readingVocab'
+import { READING_VOCAB_WORDS } from './data/readingVocab'
 import { isDue, newSrs } from './srs'
 import type { Word } from './types'
 
 /** Bump when the baked list changes so new entries are inserted. Existing ids are left alone. */
 export const READING_VOCAB_VERSION = '20251203-1260'
 export const READING_VOCAB_KEY = 'sat-study:reading-vocab'
-export const CARD_SET_KEY = 'sat-study:card-set'
 export const NEW_PER_DAY_KEY = 'sat-study:new-per-day'
 /** New-card ids already admitted today, per set. Stops the daily cap from refilling after each rating. */
 export const NEW_INTRODUCED_KEY = 'sat-study:new-introduced'
@@ -45,37 +44,9 @@ export function readingVocabMissing(existing: { id: string }[], storedVersion: s
   return buildReadingVocabWords().filter((word) => !have.has(word.id))
 }
 
-export interface VocabSetGroup {
-  code: string
-  name: string
-  words: Word[]
-}
-
-/** Reading-vocab sets in workbook order. Hand-entered words (no setCode) are omitted. */
-export function groupVocabSets(words: Word[]): VocabSetGroup[] {
-  const byCode = new Map<string, Word[]>()
-  for (const word of words) {
-    if (!word.setCode) continue
-    const list = byCode.get(word.setCode) ?? []
-    list.push(word)
-    byCode.set(word.setCode, list)
-  }
-  const known = new Set(READING_VOCAB_SETS.map((set) => set.code))
-  const groups: VocabSetGroup[] = []
-  for (const set of READING_VOCAB_SETS) {
-    const list = byCode.get(set.code)
-    if (!list?.length) continue
-    groups.push({ code: set.code, name: set.name, words: list.slice().sort((a, b) => a.createdAt - b.createdAt) })
-  }
-  for (const [code, list] of byCode) {
-    if (known.has(code)) continue
-    groups.push({
-      code,
-      name: list.find((word) => word.setName)?.setName || code,
-      words: list.slice().sort((a, b) => a.createdAt - b.createdAt),
-    })
-  }
-  return groups
+/** The whole reading list as one list, in workbook order. Hand-entered words (no setCode) are omitted. */
+export function readingVocabList(words: Word[]): Word[] {
+  return words.filter((word) => word.setCode).sort((a, b) => a.createdAt - b.createdAt)
 }
 
 export function readNewPerDay(): number {
@@ -93,23 +64,6 @@ export function readNewPerDay(): number {
 export function writeNewPerDay(n: number) {
   try {
     localStorage.setItem(NEW_PER_DAY_KEY, String(n))
-  } catch {
-    /* private mode */
-  }
-  window.dispatchEvent(new Event(PREFS_EVENT))
-}
-
-export function readCardSet(): string {
-  try {
-    return localStorage.getItem(CARD_SET_KEY) || 'all'
-  } catch {
-    return 'all'
-  }
-}
-
-export function writeCardSet(code: string) {
-  try {
-    localStorage.setItem(CARD_SET_KEY, code)
   } catch {
     /* private mode */
   }
@@ -165,11 +119,6 @@ export function writeIntroduced(poolKey: string, ids: string[]) {
 
 export function sameIds(a: string[], b: string[]) {
   return a.length === b.length && a.every((id, index) => id === b[index])
-}
-
-export function wordsForSet(words: Word[], setCode: string): Word[] {
-  if (!setCode || setCode === 'all') return words
-  return words.filter((word) => word.setCode === setCode)
 }
 
 /**
