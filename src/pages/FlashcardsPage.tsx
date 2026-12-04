@@ -112,6 +112,7 @@ export function FlashcardsPage() {
     setScope(next)
     setCram(false)
     setCramQueue([])
+    setShownId(null)
     setFlipped(false)
     setDone(0)
   }

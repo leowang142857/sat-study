@@ -193,14 +193,15 @@ export function sameIds(a: string[], b: string[]) {
 
 /**
  * Due reviews, then today's new cards.
- * `introducedIds` are the unseen cards already admitted for this set today. Rating one
- * does not free a slot. A card marked Again (reps back to 0, lapses > 0) stays due on
- * its 10-minute timer and does not take a new-card slot.
+ * `introducedIds` are the cards already admitted for this pool today. Rating one does not
+ * free a slot, and neither does it leaving the pool (a changed selection, a deleted word):
+ * ids outside `words` are kept and still count, so the cap cannot refill the same day.
+ * A card marked Again (reps back to 0, lapses > 0) stays due on its 10-minute timer and
+ * does not take a new-card slot.
  */
 export function planReviewQueue(words: Word[], newPerDay: number, introducedIds: string[]): { queue: Word[]; introduced: string[] } {
   const cap = Math.max(0, newPerDay)
-  const known = new Set(words.map((word) => word.id))
-  const introduced = introducedIds.filter((id) => known.has(id))
+  const introduced = introducedIds
   const introducedSet = new Set(introduced)
   const slots = Math.max(0, cap - introduced.length)
   const extra = words
