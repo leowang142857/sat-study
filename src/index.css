@@ -1505,6 +1505,45 @@ h2.section-label {
   border-bottom: none;
   padding-bottom: 0;
 }
+.word-row.nested.selected {
+  background: var(--primary-soft);
+}
+.word-pick {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  align-self: center;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+.word-num {
+  min-width: 3.2em;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: #f3f5fa;
+  border-radius: 10px;
+  position: sticky;
+  top: 58px;
+  z-index: 2;
+  box-shadow: 0 2px 6px rgba(30, 40, 80, 0.06);
+}
+.select-bar .hint {
+  margin: 0;
+}
+.select-count {
+  font-weight: 600;
+  color: var(--primary);
+  min-width: 5em;
+}
 
 /* ---------- flashcards ---------- */
 .flashcard {
@@ -1522,6 +1561,11 @@ h2.section-label {
   cursor: pointer;
   box-shadow: 0 6px 24px rgba(30, 40, 80, 0.06);
   user-select: none;
+}
+.fc-num {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .fc-word {
   font-family: var(--serif);
@@ -1776,5 +1820,10 @@ h2.section-label {
   }
   .exam-divider {
     height: 6px;
+  }
+  /* The wrapped nav has no fixed height to stick under. */
+  .select-bar {
+    position: static;
+    box-shadow: none;
   }
 }

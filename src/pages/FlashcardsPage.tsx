@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Rating, Word } from '../types'
 import { isDue, previewInterval } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
 import type { SrsState } from '../types'
-import { msUntilNextDay, planReviewQueue, readIntroduced, readNewPerDay, sameIds, todayStamp, writeIntroduced, writeNewPerDay } from '../readingVocab'
+import { cardPool, msUntilNextDay, planReviewQueue, readCardScope, readIntroduced, readingVocabNumber, readNewPerDay, readSelectedWords, sameIds, todayStamp, writeCardScope, writeIntroduced, writeNewPerDay } from '../readingVocab'
+import type { CardScope } from '../readingVocab'
 import { useStore } from '../store'
 
 const RATING_KEYS: { r: Rating; key: string }[] = [
@@ -16,9 +17,6 @@ const RATING_KEYS: { r: Rating; key: string }[] = [
 
 type Mode = 'en-zh' | 'zh-en'
 
-/** Every word is one pool; the daily new-card list is stored under this key. */
-const POOL = 'all'
-
 export function FlashcardsPage() {
   const { words, rateWord } = useStore()
   const { t } = useI18n()
@@ -29,22 +27,28 @@ export function FlashcardsPage() {
   const [done, setDone] = useState(0)
   const [cramQueue, setCramQueue] = useState<string[]>([])
 
-  const pool = words
+  const [scope, setScope] = useState<CardScope>(readCardScope)
+  const [selectedIds] = useState(readSelectedWords)
+  const selectedPool = useMemo(() => cardPool(words, 'selected', selectedIds), [words, selectedIds])
+  const hasSelection = selectedPool.key === 'selected'
+  const { key: poolKey, words: pool } = useMemo(() => cardPool(words, scope, selectedIds), [words, scope, selectedIds])
+  const [introPool, setIntroPool] = useState(poolKey)
   const [introDay, setIntroDay] = useState(todayStamp)
-  const [introduced, setIntroduced] = useState(() => readIntroduced(POOL))
+  const [introduced, setIntroduced] = useState(() => readIntroduced(poolKey))
   const [retryTick, setRetryTick] = useState(0)
   const [pendingIds, setPendingIds] = useState<string[]>([])
   const [cramGen, setCramGen] = useState(0)
   const lockedRef = useRef(new Set<string>())
   const today = todayStamp()
   let introducedNow = introduced
-  if (introDay !== today) {
-    introducedNow = readIntroduced(POOL)
-    setIntroDay(today)
+  if (introDay !== today || introPool !== poolKey) {
+    introducedNow = readIntroduced(poolKey)
+    if (introDay !== today) setIntroDay(today)
+    if (introPool !== poolKey) setIntroPool(poolKey)
     setIntroduced(introducedNow)
   }
   const plan = planReviewQueue(pool, newPerDay, introducedNow)
-  if (!cram && introDay === today && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
+  if (!cram && introDay === today && introPool === poolKey && !sameIds(plan.introduced, introduced)) setIntroduced(plan.introduced)
 
   const queue = cram ? cramQueue.map((id) => words.find((w) => w.id === id)).filter((w): w is Word => !!w) : plan.queue
   const [shownId, setShownId] = useState<string | null>(null)
@@ -60,9 +64,9 @@ export function FlashcardsPage() {
   }
 
   useEffect(() => {
-    if (cram) return
-    if (!sameIds(readIntroduced(POOL), introduced)) writeIntroduced(POOL, introduced)
-  }, [introduced, cram])
+    if (cram || introPool !== poolKey) return
+    if (!sameIds(readIntroduced(poolKey), introduced)) writeIntroduced(poolKey, introduced)
+  }, [poolKey, introPool, introduced, cram])
 
   const queueIds = queue.map((word) => word.id).join('\n')
   useEffect(() => {
@@ -81,7 +85,7 @@ export function FlashcardsPage() {
       const stamp = todayStamp()
       if (stamp === introDay) return
       setIntroDay(stamp)
-      setIntroduced(readIntroduced(POOL))
+      setIntroduced(readIntroduced(poolKey))
     }
     const timer = window.setTimeout(refreshDay, msUntilNextDay())
     window.addEventListener('focus', refreshDay)
@@ -91,7 +95,7 @@ export function FlashcardsPage() {
       window.removeEventListener('focus', refreshDay)
       document.removeEventListener('visibilitychange', refreshDay)
     }
-  }, [introDay])
+  }, [introDay, poolKey])
 
   useEffect(() => {
     const nextDue = pool.reduce((soon, word) => ((word.lapses ?? 0) > 0 && word.srs.reps === 0 && !isDue(word.srs) ? Math.min(soon, word.srs.due) : soon), Number.POSITIVE_INFINITY)
@@ -102,6 +106,16 @@ export function FlashcardsPage() {
 
   const freshInPool = pool.filter((w) => w.srs.reps === 0 && (w.lapses ?? 0) === 0).length
   const ratingLabel: Record<Rating, string> = { again: t.cards.again, hard: t.cards.hard, good: t.cards.good, easy: t.cards.easy }
+
+  function chooseScope(next: CardScope) {
+    writeCardScope(next)
+    setScope(next)
+    setCram(false)
+    setCramQueue([])
+    setShownId(null)
+    setFlipped(false)
+    setDone(0)
+  }
 
   async function rate(r: Rating) {
     if (!card || lockedRef.current.has(card.id)) return
@@ -175,11 +189,22 @@ export function FlashcardsPage() {
         </div>
       </div>
 
+      {hasSelection && (
+        <div className="seg" role="group" aria-label={t.cards.scopeAria}>
+          <button className={poolKey === 'all' ? 'on' : ''} onClick={() => chooseScope('all')}>
+            {t.cards.scopeAll(words.length)}
+          </button>
+          <button className={poolKey === 'selected' ? 'on' : ''} onClick={() => chooseScope('selected')}>
+            {t.cards.scopeSelected(selectedPool.words.length)}
+          </button>
+        </div>
+      )}
       {freshInPool > newPerDay && !cram && <p className="hint">{t.cards.moreNewAll(freshInPool, newPerDay)}</p>}
 
       {card ? (
         <>
           <div className={`flashcard ${flipped ? 'flipped' : ''}`} onClick={() => setFlipped((f) => !f)}>
+            {readingVocabNumber(card.id) !== undefined && <div className="fc-num">#{readingVocabNumber(card.id)}</div>}
             {mode === 'en-zh' || flipped ? (
               <div className="fc-word">
                 {card.word} {card.partOfSpeech && <span className="pos">{card.partOfSpeech}</span>}
