@@ -6,7 +6,7 @@ import type { Word } from './types'
 export const READING_VOCAB_VERSION = '20251203-1260'
 export const READING_VOCAB_KEY = 'sat-study:reading-vocab'
 export const NEW_PER_DAY_KEY = 'sat-study:new-per-day'
-/** New-card ids already admitted today, per set. Stops the daily cap from refilling after each rating. */
+/** New-card ids already admitted today, per flashcard pool. Stops the daily cap from refilling after each rating. */
 export const NEW_INTRODUCED_KEY = 'sat-study:new-introduced'
 export const PREFS_EVENT = 'sat-study-prefs'
 
@@ -46,15 +46,77 @@ export function readingVocabMissing(existing: { id: string }[], storedVersion: s
 
 let workbookOrder: Map<string, number> | null = null
 
+function workbookIndex(): Map<string, number> {
+  workbookOrder ??= new Map(READING_VOCAB_WORDS.map((entry, index) => [readingVocabId(entry.setCode, entry.word), index]))
+  return workbookOrder
+}
+
 /**
  * The whole reading list as one list, in workbook order. Hand-entered words (no setCode) are omitted.
  * `createdAt` is only insert time, so words added by a later list version would otherwise sort last.
  */
 export function readingVocabList(words: Word[]): Word[] {
-  workbookOrder ??= new Map(READING_VOCAB_WORDS.map((entry, index) => [readingVocabId(entry.setCode, entry.word), index]))
-  const order = workbookOrder
+  const order = workbookIndex()
   const rank = (word: Word) => order.get(word.id) ?? Number.POSITIVE_INFINITY
   return words.filter((word) => word.setCode).sort((a, b) => rank(a) - rank(b) || a.createdAt - b.createdAt)
+}
+
+/** 1-based position in the baked list. Fixed per word, so it does not shift when words are deleted or filtered. */
+export function readingVocabNumber(id: string): number | undefined {
+  const index = workbookIndex().get(id)
+  return index === undefined ? undefined : index + 1
+}
+
+export const SELECTED_WORDS_KEY = 'sat-study:selected-words'
+export const CARD_SCOPE_KEY = 'sat-study:card-scope'
+export type CardScope = 'all' | 'selected'
+
+export function readSelectedWords(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SELECTED_WORDS_KEY) ?? '[]') as unknown
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function writeSelectedWords(ids: string[]) {
+  try {
+    localStorage.setItem(SELECTED_WORDS_KEY, JSON.stringify(ids))
+  } catch {
+    /* private mode */
+  }
+  window.dispatchEvent(new Event(PREFS_EVENT))
+}
+
+export function readCardScope(): CardScope {
+  try {
+    return localStorage.getItem(CARD_SCOPE_KEY) === 'selected' ? 'selected' : 'all'
+  } catch {
+    return 'all'
+  }
+}
+
+export function writeCardScope(scope: CardScope) {
+  try {
+    localStorage.setItem(CARD_SCOPE_KEY, scope)
+  } catch {
+    /* private mode */
+  }
+  window.dispatchEvent(new Event(PREFS_EVENT))
+}
+
+/**
+ * Words flashcards draw from, and the key their daily new-card list is stored under.
+ * Falls back to every word when nothing selected is still in the word list.
+ */
+export function cardPool(words: Word[], scope: CardScope, selectedIds: string[]): { key: CardScope; words: Word[] } {
+  if (scope === 'selected') {
+    const chosen = new Set(selectedIds)
+    const picked = words.filter((word) => chosen.has(word.id))
+    if (picked.length) return { key: 'selected', words: picked }
+  }
+  return { key: 'all', words }
 }
 
 export function readNewPerDay(): number {

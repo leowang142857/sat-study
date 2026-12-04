@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Word } from '../types'
 import { uid } from '../db'
 import { newSrs, isDue } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
-import { readingVocabList } from '../readingVocab'
+import { readingVocabList, readingVocabNumber, readSelectedWords, writeCardScope, writeSelectedWords } from '../readingVocab'
 import { useStore } from '../store'
 
 type Filter = 'all' | 'due' | 'new' | 'hard'
@@ -23,10 +24,15 @@ export function VocabPage() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [readingOpen, setReadingOpen] = useState(false)
+  const [selected, setSelected] = useState(() => new Set(readSelectedWords()))
+  const [rangeFrom, setRangeFrom] = useState('')
+  const [rangeTo, setRangeTo] = useState('')
+  const lastToggled = useRef<string | null>(null)
 
   const reading = useMemo(() => readingVocabList(words), [words])
   const personal = useMemo(() => words.filter((w) => !w.setCode), [words])
   const filtering = q.trim() !== '' || filter !== 'all'
+  const selectedCount = reading.filter((w) => selected.has(w.id)).length
 
   const set = <K extends keyof Draft>(k: K, v: string) => setDraft((d) => ({ ...d, [k]: v }))
   const duplicate = !editingId && words.some((w) => w.word.toLowerCase() === draft.word.trim().toLowerCase())
@@ -36,6 +42,8 @@ export function VocabPage() {
     if (filter === 'new' && w.srs.reps > 0) return false
     if (filter === 'hard' && w.lapses < 2) return false
     if (!q.trim()) return true
+    const numberQuery = q.trim().match(/^#?(\d+)$/)
+    if (numberQuery && readingVocabNumber(w.id) === Number(numberQuery[1])) return true
     const hay = `${w.word} ${w.chinese} ${w.definition} ${w.example} ${w.partOfSpeech} ${w.setName ?? ''} ${w.setCode ?? ''} ${w.source}`.toLowerCase()
     return hay.includes(q.trim().toLowerCase())
   }
@@ -110,6 +118,40 @@ export function VocabPage() {
     setEditingId(w.id)
     setDraft({ word: w.word, partOfSpeech: w.partOfSpeech, definition: w.definition, chinese: w.chinese, example: w.example, notes: w.notes, source: w.source })
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function commitSelection(next: Set<string>) {
+    setSelected(next)
+    writeSelectedWords([...next])
+  }
+
+  function toggleWord(w: Word, e: MouseEvent<HTMLInputElement>) {
+    const next = new Set(selected)
+    const on = !selected.has(w.id)
+    const ids = readingShown.map((x) => x.id)
+    const from = lastToggled.current ? ids.indexOf(lastToggled.current) : -1
+    const to = ids.indexOf(w.id)
+    const span = e.shiftKey && from >= 0 && to >= 0 ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [w.id]
+    for (const id of span) {
+      if (on) next.add(id)
+      else next.delete(id)
+    }
+    lastToggled.current = w.id
+    commitSelection(next)
+  }
+
+  function selectRange() {
+    const a = Number(rangeFrom)
+    const b = Number(rangeTo || rangeFrom)
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1) return
+    const lo = Math.min(a, b)
+    const hi = Math.max(a, b)
+    const next = new Set(selected)
+    for (const w of reading) {
+      const n = readingVocabNumber(w.id)
+      if (n !== undefined && n >= lo && n <= hi) next.add(w.id)
+    }
+    commitSelection(next)
   }
 
   const personalShown = personal.filter(visible)
@@ -234,17 +276,55 @@ export function VocabPage() {
                   {readingListOpen ? t.vocab.hideWords : t.vocab.viewWords}
                 </button>
               )}
-              <a className="btn small primary" href="#cards">
+              {selectedCount > 0 && (
+                <a className="btn small primary" href="#cards" onClick={() => writeCardScope('selected')}>
+                  {t.vocab.studySelected(selectedCount)}
+                </a>
+              )}
+              <a className="btn small primary" href="#cards" onClick={() => writeCardScope('all')}>
                 {t.vocab.studySet}
               </a>
             </div>
           </div>
           {readingListOpen && (
-            <div className="set-words">
-              {readingShown.map((w) => (
-                <WordRow key={w.id} w={w} plain t={t} onEdit={() => edit(w)} onDelete={() => confirm(t.vocab.confirmDelete(w.word)) && deleteWord(w.id)} />
-              ))}
-            </div>
+            <>
+              <div className="select-bar">
+                <span className="select-count">{t.vocab.selectedCount(selectedCount)}</span>
+                <label className="check">
+                  {t.vocab.rangeFrom}
+                  <input type="number" className="num" min={1} value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && selectRange()} />
+                </label>
+                <label className="check">
+                  {t.vocab.rangeTo}
+                  <input type="number" className="num" min={1} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && selectRange()} />
+                </label>
+                <button className="btn small" disabled={!rangeFrom} onClick={selectRange}>
+                  {t.vocab.selectRange}
+                </button>
+                <button className="btn small" onClick={() => commitSelection(new Set([...selected, ...readingShown.map((w) => w.id)]))}>
+                  {filtering ? t.vocab.selectShown : t.vocab.selectAll}
+                </button>
+                <button className="btn small" disabled={selectedCount === 0} onClick={() => commitSelection(new Set())}>
+                  {t.vocab.clearSelection}
+                </button>
+                <span className="hint">{t.vocab.selectHint}</span>
+              </div>
+              <div className="set-words">
+                {readingShown.map((w) => (
+                  <WordRow
+                    key={w.id}
+                    w={w}
+                    plain
+                    t={t}
+                    number={readingVocabNumber(w.id)}
+                    checked={selected.has(w.id)}
+                    onToggle={(e) => toggleWord(w, e)}
+                    onEdit={() => edit(w)}
+                    onDelete={() => confirm(t.vocab.confirmDelete(w.word)) && deleteWord(w.id)}
+                  />
+                ))}
+              </div>
+            </>
           )}
         </div>
       )}
@@ -265,11 +345,24 @@ export function VocabPage() {
   )
 }
 
-function WordRow({ w, plain, t, onEdit, onDelete }: { w: Word; plain?: boolean; t: Messages; onEdit: () => void; onDelete: () => void }) {
+interface WordRowProps {
+  w: Word
+  plain?: boolean
+  t: Messages
+  number?: number
+  checked?: boolean
+  onToggle?: (e: MouseEvent<HTMLInputElement>) => void
+  onEdit: () => void
+  onDelete: () => void
+}
+
+function WordRow({ w, plain, t, number, checked, onToggle, onEdit, onDelete }: WordRowProps) {
   const redundantSource = !!w.setCode && w.source === `${w.setName ?? ''} · ${w.setCode}`
   return (
-    <div className={plain ? 'word-row nested' : 'card word-row'}>
+    <div className={`${plain ? 'word-row nested' : 'card word-row'}${checked ? ' selected' : ''}`}>
       <div className="word-head">
+        {onToggle && <input type="checkbox" className="word-pick" checked={!!checked} onClick={onToggle} onChange={() => {}} aria-label={t.vocab.pickWord(w.word)} />}
+        {number !== undefined && <span className="word-num">#{number}</span>}
         <span className="word">{w.word}</span>
         {w.partOfSpeech && <span className="pos">{w.partOfSpeech}</span>}
         <span className="zh">{w.chinese}</span>

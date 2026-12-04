@@ -9,7 +9,7 @@ import { PracticePage } from './pages/PracticePage'
 import { VocabPage } from './pages/VocabPage'
 import { FlashcardsPage } from './pages/FlashcardsPage'
 import { StatsPage } from './pages/StatsPage'
-import { planReviewQueue, PREFS_EVENT, readIntroduced, readNewPerDay } from './readingVocab'
+import { cardPool, planReviewQueue, PREFS_EVENT, readCardScope, readIntroduced, readNewPerDay, readSelectedWords } from './readingVocab'
 
 const PAGE_IDS = ['mistakes', 'sets', 'practice', 'vocab', 'cards', 'stats'] as const
 type PageId = (typeof PAGE_IDS)[number]
@@ -52,8 +52,9 @@ function Shell() {
   }, [])
 
   const dueCount = useMemo(() => {
-    const introduced = queueRev >= 0 ? readIntroduced('all') : []
-    return planReviewQueue(words, newPerDay, introduced).queue.length
+    if (queueRev < 0) return 0
+    const pool = cardPool(words, readCardScope(), readSelectedWords())
+    return planReviewQueue(pool.words, newPerDay, readIntroduced(pool.key)).queue.length
   }, [words, newPerDay, queueRev])
   const labels: Record<PageId, string> = {
     mistakes: t.nav.mistakes,
