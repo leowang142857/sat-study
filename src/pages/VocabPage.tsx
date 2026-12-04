@@ -4,7 +4,7 @@ import { uid } from '../db'
 import { newSrs, isDue } from '../srs'
 import { useI18n } from '../i18n'
 import type { Messages } from '../messages'
-import { groupVocabSets, writeCardSet } from '../readingVocab'
+import { readingVocabList } from '../readingVocab'
 import { useStore } from '../store'
 
 type Filter = 'all' | 'due' | 'new' | 'hard'
@@ -22,11 +22,10 @@ export function VocabPage() {
   const [bulk, setBulk] = useState('')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [openSet, setOpenSet] = useState<string | null>(null)
+  const [readingOpen, setReadingOpen] = useState(false)
 
-  const groups = useMemo(() => groupVocabSets(words), [words])
+  const reading = useMemo(() => readingVocabList(words), [words])
   const personal = useMemo(() => words.filter((w) => !w.setCode), [words])
-  const readingCount = groups.reduce((sum, set) => sum + set.words.length, 0)
   const filtering = q.trim() !== '' || filter !== 'all'
 
   const set = <K extends keyof Draft>(k: K, v: string) => setDraft((d) => ({ ...d, [k]: v }))
@@ -114,7 +113,11 @@ export function VocabPage() {
   }
 
   const personalShown = personal.filter(visible)
-  const nothing = personalShown.length === 0 && groups.every((set) => set.words.every((w) => !visible(w)))
+  const readingShown = filtering ? reading.filter(visible) : reading
+  const readingFresh = readingShown.filter((w) => w.srs.reps === 0).length
+  const showReading = reading.length > 0 && (!filtering || readingShown.length > 0)
+  const readingListOpen = filtering || readingOpen
+  const nothing = personalShown.length === 0 && (!filtering ? reading.length === 0 : readingShown.length === 0)
 
   return (
     <div className="page">
@@ -122,7 +125,7 @@ export function VocabPage() {
         <div>
           <h1>{t.vocab.title}</h1>
           <p className="sub">{t.vocab.summary(words.length, words.filter((w) => w.srs.reps === 0).length, words.filter((w) => isDue(w.srs) && w.srs.reps > 0).length)}</p>
-          {readingCount > 0 && <p className="sub">{t.vocab.readingSummary(groups.length, readingCount)}</p>}
+          {reading.length > 0 && <p className="sub">{t.vocab.readingSummary(reading.length)}</p>}
         </div>
         <button className="btn" onClick={() => setBulkOpen((v) => !v)}>
           {t.vocab.bulk}
@@ -218,51 +221,37 @@ export function VocabPage() {
         </div>
       </div>
 
-      {groups.length > 0 && (
-        <div className="set-list">
-          {groups.map((set) => {
-            const matched = set.words.filter(visible)
-            if (filtering && matched.length === 0) return null
-            const open = filtering || openSet === set.code
-            const fresh = set.words.filter((w) => w.srs.reps === 0).length
-            return (
-              <div key={set.code} className="card set-card">
-                <div className="set-top">
-                  <div>
-                    <div className="meta">
-                      <span className="chip practice">{t.vocab.setChip}</span>
-                      <span className="chip">{set.code}</span>
-                    </div>
-                    <h2 className="set-name">{set.name}</h2>
-                    <p className="sub">{t.vocab.setProgress(filtering ? matched.length : set.words.length, filtering ? matched.filter((w) => w.srs.reps === 0).length : fresh)}</p>
-                  </div>
-                  <div className="row-gap">
-                    {!filtering && (
-                      <button className="btn small" onClick={() => setOpenSet(open ? null : set.code)}>
-                        {open ? t.vocab.hideWords : t.vocab.viewWords}
-                      </button>
-                    )}
-                    <a className="btn small primary" href="#cards" onClick={() => writeCardSet(set.code)}>
-                      {t.vocab.studySet}
-                    </a>
-                  </div>
-                </div>
-                {open && (
-                  <div className="set-words">
-                    {(filtering ? matched : set.words).map((w) => (
-                      <WordRow key={w.id} w={w} plain t={t} onEdit={() => edit(w)} onDelete={() => confirm(t.vocab.confirmDelete(w.word)) && deleteWord(w.id)} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
+      {showReading && (
+        <div className="card set-card">
+          <div className="set-top">
+            <div>
+              <h2 className="set-name">{t.vocab.readingTitle}</h2>
+              <p className="sub">{t.vocab.setProgress(readingShown.length, readingFresh)}</p>
+            </div>
+            <div className="row-gap">
+              {!filtering && (
+                <button className="btn small" onClick={() => setReadingOpen((v) => !v)}>
+                  {readingListOpen ? t.vocab.hideWords : t.vocab.viewWords}
+                </button>
+              )}
+              <a className="btn small primary" href="#cards">
+                {t.vocab.studySet}
+              </a>
+            </div>
+          </div>
+          {readingListOpen && (
+            <div className="set-words">
+              {readingShown.map((w) => (
+                <WordRow key={w.id} w={w} plain t={t} onEdit={() => edit(w)} onDelete={() => confirm(t.vocab.confirmDelete(w.word)) && deleteWord(w.id)} />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       {personalShown.length > 0 && (
         <>
-          {groups.length > 0 && <h2 className="section-label">{t.vocab.myWords}</h2>}
+          {reading.length > 0 && <h2 className="section-label">{t.vocab.myWords}</h2>}
           <div className="word-list">
             {personalShown.map((w) => (
               <WordRow key={w.id} w={w} t={t} onEdit={() => edit(w)} onDelete={() => confirm(t.vocab.confirmDelete(w.word)) && deleteWord(w.id)} />

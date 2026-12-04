@@ -1523,10 +1523,6 @@ h2.section-label {
   box-shadow: 0 6px 24px rgba(30, 40, 80, 0.06);
   user-select: none;
 }
-.fc-set {
-  font-size: 13px;
-  color: var(--muted);
-}
 .fc-word {
   font-family: var(--serif);
   font-size: 40px;
