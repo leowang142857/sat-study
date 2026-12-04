@@ -1,3 +1,6 @@
+# A GITHUB_TOKEN push to gh-pages does not start the branch Pages build, so the
+# site would stay on the previous deployment. This workflow publishes the
+# production dist in the same run through the Pages deployment API.
 name: Deploy GitHub Pages
 
 on:
@@ -6,14 +9,16 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: gh-pages-deploy
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,24 +36,21 @@ jobs:
           npm run build
           cp dist/index.html dist/404.html
 
-      - name: Publish dist to gh-pages
-        run: |
-          set -euo pipefail
-          short="${GITHUB_SHA::7}"
-          git fetch --depth=1 origin gh-pages
-          git worktree add --detach /tmp/gh-pages origin/gh-pages
-          find /tmp/gh-pages -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-          cp -a dist/. /tmp/gh-pages/
-          cd /tmp/gh-pages
-          git add -A
-          if git diff --cached --quiet; then
-            echo "gh-pages already matches this production build"
-            exit 0
-          fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$(cat <<EOF
-          Deploy to GitHub Pages
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
-          Production build of main ${short}.
-          EOF
-          )"
-          git push origin HEAD:gh-pages
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
