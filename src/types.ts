@@ -58,6 +58,10 @@ export interface Word {
   example: string
   notes: string
   source: string
+  /** Reading-vocab set code, e.g. 202509-A. Omitted on hand-entered words. */
+  setCode?: string
+  /** Reading-vocab set name, e.g. 第1套. */
+  setName?: string
   srs: SrsState
   lapses: number
 }
